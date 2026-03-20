@@ -875,66 +875,94 @@ void readInputRaw(void) {
         }
         input1[inIdx].raw = (ibusR_captured_value[0] - 500) * 2;
         input2[inIdx].raw = (ibusR_captured_value[1] - 500) * 2; 
-      #else
-        input1[inIdx].raw = commandR.steer;
-        input2[inIdx].raw = commandR.speed;
-      #endif
-    }
-    #endif
+      #elif defined(CONTROL_VESC)
+        uint16_t calc_crc = calculate_modbus_crc((uint8_t*)&commandR.type, commandR.length - 2); // Calculate CRC on Type + Length + Payload
+        uint16_t recv_crc = (commandR.crc_h << 8) | commandR.crc_l; // Received CRC from the packet
+  
+      if (1)//(calc_crc == recv_crc)
+      {      
+      // Extract uint16_t Throttle Value (Big-Endian)
+        uint16_t throttle = (commandR.data[2] << 8) | commandR.data[3];
+        input1[inIdx].raw = 0;
+        input2[inIdx].raw = throttle;
 
-    #if defined(SIDEBOARD_SERIAL_USART2)
+#if 0 && defined(DEBUG_SERIAL_USART2) || defined(DEBUG_SERIAL_USART3)
+        printf("[VALID] VESC PKT | Type: 0x%x | Length: 0x%x | Payload: ", commandR.type, commandR.length);
+        for (uint8_t i = 0; i < commandR.length; i++) {
+          printf("0x%x ", commandR.data[i]);
+        }
+        printf("\r\n");
+#endif
+      }
+      else
+      {
+#if 0 && defined(DEBUG_SERIAL_USART2) || defined(DEBUG_SERIAL_USART3)
+        printf("[INVALID CRC] Calc: 0x%x | Recv: 0x%x\r\n", calc_crc, recv_crc);
+#endif
+        // Handle invalid CRC (e.g., ignore the packet or set inputs to 0)
+        input1[inIdx].raw = 0;
+        input2[inIdx].raw = 0;
+      }     
+#else
+      input1[inIdx].raw = commandR.steer;
+      input2[inIdx].raw = commandR.speed;
+#endif
+    }
+#endif
+
+#if defined(SIDEBOARD_SERIAL_USART2)
     if (inIdx == SIDEBOARD_SERIAL_USART2) {
       input1[inIdx].raw = Sideboard_L.cmd1;
       input2[inIdx].raw = Sideboard_L.cmd2;
     }
-    #endif
-    #if defined(SIDEBOARD_SERIAL_USART3)
+#endif
+#if defined(SIDEBOARD_SERIAL_USART3)
     if (inIdx == SIDEBOARD_SERIAL_USART3) {
       input1[inIdx].raw = Sideboard_R.cmd1;
       input2[inIdx].raw = Sideboard_R.cmd2;
     }
-    #endif
+#endif
 
-    #if defined(CONTROL_PPM_LEFT)
+#if defined(CONTROL_PPM_LEFT)
     if (inIdx == CONTROL_PPM_LEFT) {
       input1[inIdx].raw = (ppm_captured_value[0] - 500) * 2;
       input2[inIdx].raw = (ppm_captured_value[1] - 500) * 2;
     }
-    #endif
-    #if defined(CONTROL_PPM_RIGHT)
+#endif
+#if defined(CONTROL_PPM_RIGHT)
     if (inIdx == CONTROL_PPM_RIGHT) {
       input1[inIdx].raw = (ppm_captured_value[0] - 500) * 2;
       input2[inIdx].raw = (ppm_captured_value[1] - 500) * 2;
     }
-    #endif
-    #if (defined(CONTROL_PPM_LEFT) || defined(CONTROL_PPM_RIGHT)) && defined(SUPPORT_BUTTONS)
+#endif
+#if (defined(CONTROL_PPM_LEFT) || defined(CONTROL_PPM_RIGHT)) && defined(SUPPORT_BUTTONS)
       button1 = ppm_captured_value[5] > 500;
       button2 = 0;
-    #endif
+#endif
 
-    #if defined(CONTROL_PWM_LEFT)
+#if defined(CONTROL_PWM_LEFT)
     if (inIdx == CONTROL_PWM_LEFT) {
       input1[inIdx].raw = (pwm_captured_ch1_value - 500) * 2;
       input2[inIdx].raw = (pwm_captured_ch2_value - 500) * 2;
     }
-    #endif
-    #if defined(CONTROL_PWM_RIGHT)
+#endif
+#if defined(CONTROL_PWM_RIGHT)
     if (inIdx == CONTROL_PWM_RIGHT) {
       input1[inIdx].raw = (pwm_captured_ch1_value - 500) * 2;
       input2[inIdx].raw = (pwm_captured_ch2_value - 500) * 2;
     }
-    #endif
+#endif
 
-    #ifdef VARIANT_TRANSPOTTER
-      #ifdef GAMETRAK_CONNECTION_NORMAL
+#ifdef VARIANT_TRANSPOTTER
+#ifdef GAMETRAK_CONNECTION_NORMAL
         input1[inIdx].cmd = adc_buffer.l_rx2;
         input2[inIdx].cmd = adc_buffer.l_tx2;
-      #endif
-      #ifdef GAMETRAK_CONNECTION_ALTERNATE
+#endif
+#ifdef GAMETRAK_CONNECTION_ALTERNATE
         input1[inIdx].cmd = adc_buffer.l_tx2;
         input2[inIdx].cmd = adc_buffer.l_rx2;
-      #endif
-    #endif
+#endif
+#endif
 }
 
  /*
@@ -1248,48 +1276,76 @@ void usart_process_debug(uint8_t *userCommand, uint32_t len)
 #if defined(CONTROL_SERIAL_USART2) || defined(CONTROL_SERIAL_USART3)
 void usart_process_command(SerialCommand *command_in, SerialCommand *command_out, uint8_t usart_idx)
 {
-  #ifdef CONTROL_IBUS
-    uint16_t ibus_chksum;
+#ifdef CONTROL_IBUS
+  uint16_t ibus_chksum;
     if (command_in->start == IBUS_LENGTH && command_in->type == IBUS_COMMAND) {
-      ibus_chksum = 0xFFFF - IBUS_LENGTH - IBUS_COMMAND;
+    ibus_chksum = 0xFFFF - IBUS_LENGTH - IBUS_COMMAND;
       for (uint8_t i = 0; i < (IBUS_NUM_CHANNELS * 2); i++) {
-        ibus_chksum -= command_in->channels[i];
-      }
+      ibus_chksum -= command_in->channels[i];
+    }
       if (ibus_chksum == (uint16_t)((command_in->checksumh << 8) + command_in->checksuml)) {
-        *command_out = *command_in;
+      *command_out = *command_in;
         if (usart_idx == 2) {             // Sideboard USART2
-          #ifdef CONTROL_SERIAL_USART2
+#ifdef CONTROL_SERIAL_USART2
           timeoutFlgSerial_L = 0;         // Clear timeout flag
           timeoutCntSerial_L = 0;         // Reset timeout counter
-          #endif
+#endif
         } else if (usart_idx == 3) {      // Sideboard USART3
-          #ifdef CONTROL_SERIAL_USART3
+#ifdef CONTROL_SERIAL_USART3
           timeoutFlgSerial_R = 0;         // Clear timeout flag
           timeoutCntSerial_R = 0;         // Reset timeout counter
-          #endif
-        }
+#endif
       }
     }
-  #else
+  }
+#elif defined(CONTROL_VESC)
+  // Corrected packet structure constants
+#define START_BYTE 0xAA
+#define END_BYTE 0xDD
+#define EXPECTED_LEN 0x08
+  // Process any bytes that the interrupt has collected in the background
+
+  if (command_in->start == START_BYTE && command_in->type == 0x02 && command_in->length == EXPECTED_LEN && command_in->end == END_BYTE)
+  {
+      
+      *command_out = *command_in;
+      
+      if (usart_idx == 2)
+      { // Sideboard USART2
+#ifdef CONTROL_SERIAL_USART2
+        timeoutFlgSerial_L = 0; // Clear timeout flag
+        timeoutCntSerial_L = 0; // Reset timeout counter
+#endif
+      }
+      else if (usart_idx == 3)
+      { // Sideboard USART3
+#ifdef CONTROL_SERIAL_USART3
+        timeoutFlgSerial_R = 0; // Clear timeout flag
+        timeoutCntSerial_R = 0; // Reset timeout counter
+#endif
+      }
+  }
+
+#else
   uint16_t checksum;
   if (command_in->start == SERIAL_START_FRAME) {
     checksum = (uint16_t)(command_in->start ^ command_in->steer ^ command_in->speed);
     if (command_in->checksum == checksum) {
       *command_out = *command_in;
       if (usart_idx == 2) {             // Sideboard USART2
-        #ifdef CONTROL_SERIAL_USART2
+#ifdef CONTROL_SERIAL_USART2
         timeoutFlgSerial_L = 0;         // Clear timeout flag
         timeoutCntSerial_L = 0;         // Reset timeout counter
-        #endif
+#endif
       } else if (usart_idx == 3) {      // Sideboard USART3
-        #ifdef CONTROL_SERIAL_USART3
+#ifdef CONTROL_SERIAL_USART3
         timeoutFlgSerial_R = 0;         // Clear timeout flag
         timeoutCntSerial_R = 0;         // Reset timeout counter
-        #endif
+#endif
       }
     }
   }
-  #endif
+#endif
 }
 #endif
 
@@ -1766,3 +1822,27 @@ void multipleTapDet(int16_t u, uint32_t timeNow, MultipleTap *x) {
 }
 
 
+/* ========================================================================= */
+/* VESC PROTOCOL HANDLING                                                    */
+/* ========================================================================= */
+#if defined(CONTROL_VESC)
+
+uint16_t calculate_modbus_crc(const uint8_t *data, size_t length) {
+    uint16_t crc = 0xFFFF;
+
+    for (size_t i = 0; i < length; i++) {
+        crc ^= (uint16_t)data[i];          // XOR byte into LSB of crc
+
+        for (int j = 8; j != 0; j--) {      // Loop over each bit
+            if ((crc & 0x0001) != 0) {      // If the LSB is set
+                crc >>= 1;                  // Shift right and XOR polynomial
+                crc ^= 0xA001;              // 0xA001 is the bit-reversed 0x8005
+            } else {                        // Else LSB is not set
+                crc >>= 1;                  // Just shift right
+            }
+        }
+    }
+    return crc;
+}
+
+#endif

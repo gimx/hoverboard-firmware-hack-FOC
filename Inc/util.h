@@ -26,6 +26,7 @@
 
 // Rx Structures USART
 #if defined(CONTROL_SERIAL_USART2) || defined(CONTROL_SERIAL_USART3)
+  
   #ifdef CONTROL_IBUS
     typedef struct{
       uint8_t  start;
@@ -33,6 +34,20 @@
       uint8_t  channels[IBUS_NUM_CHANNELS*2];
       uint8_t  checksuml;
       uint8_t  checksumh;
+    } SerialCommand;
+  #elif defined(CONTROL_VESC)
+    void parse_uart_byte(uint8_t byte);
+    void process_vesc_stream(void);
+    uint16_t calculate_modbus_crc(const uint8_t *data, size_t length);
+    typedef struct{
+      uint8_t  start;
+      uint8_t  length;
+      uint8_t  type; 
+      uint8_t  data[6];
+      uint8_t  dend;
+      uint8_t  crc_h;
+      uint8_t  crc_l;
+      uint8_t  end;
     } SerialCommand;
   #else
     typedef struct{
